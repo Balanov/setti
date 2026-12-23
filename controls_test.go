@@ -63,6 +63,11 @@ func TestWriteUndoRoundTrip(t *testing.T) {
 			if err := UndoEntry(e); err != nil {
 				t.Fatalf("%s undo: %v", c.ID, err)
 			}
+			// UndoEntry журнал не правит: помечаем запись отменённой, иначе
+			// следующий UndoLast снова откатит её, а не предыдущую.
+			if err := j.Append(JournalEntry{UndoOf: e.Seq}); err != nil {
+				t.Fatalf("%s mark: %v", c.ID, err)
+			}
 			if s, err := ReadControl(c); err != nil || s.Index != 1 {
 				t.Fatalf("%s после undo: %+v err=%v", c.ID, s, err)
 			}
