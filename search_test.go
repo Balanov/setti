@@ -1,0 +1,155 @@
+// Copyright (C) 2026 Balanov (https://github.com/Balanov)
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package main
+
+import (
+	"testing"
+)
+
+func hasURI(m []Match, uri string) bool {
+	for _, x := range m {
+		if x.Item.Kind == ItemPage && pages[x.Item.Index].URI == uri {
+			return true
+		}
+	}
+	return false
+}
+
+func hasControl(m []Match, id string) bool {
+	for _, x := range m {
+		if x.Item.Kind == ItemControl && controls[x.Item.Index].ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func TestSearchRussianTitle(t *testing.T) {
+	ix := NewIndex(pages, controls)
+	m := ix.Search("дисплей")
+	if len(m) == 0 || m[0].Item.Kind != ItemPage || pages[m[0].Item.Index].URI != "ms-settings:display" {
+		t.Fatalf("ожидалась страница display первой, получено %d результатов", len(m))
+	}
+	if len(m[0].Hi) != len([]rune("дисплей")) {
+		t.Errorf("нет подсветки: %+v", m[0])
+	}
+}
+
+func TestSearchHighlight(t *testing.T) {
+	ix := NewIndex(pages, controls)
+	eq := func(got []uint16, want ...int) bool {
+		if len(got) != len(want) {
+			return false
+		}
+		for i, v := range want {
+			if int(got[i]) != v {
+				return false
+			}
+		}
+		return true
+	}
+	find := func(m []Match, title string) *Match {
+		for i := range m {
+			if m[i].Item.Title == title {
+				return &m[i]
+			}
+		}
+		return nil
+	}
+	// Подстрока: подсвечено ровно слово.
+	if m := find(ix.Search("дисплей"), "Дисплей"); m == nil || !eq(m.Hi, 0, 1, 2, 3, 4, 5, 6) {
+		t.Errorf("подстрока: %+v", m)
+	}
+	// Опечатка: подсвечены совпавшие буквы, пропущенная не подсвечена.
+	if m := find(ix.Search("дисплй"), "Дисплей"); m == nil || !eq(m.Hi, 0, 1, 2, 3, 4, 6) {
+		t.Errorf("опечатка: %+v", m)
+	}
+	// Подпоследовательность: подсвечены только совпавшие буквы.
+	if m := find(ix.Search("bt"), "Bluetooth"); m == nil || !eq(m.Hi, 0, 4) {
+		t.Errorf("подпоследовательность: %+v", m)
+	}
+	// Два слова: позиции обоих слов по возрастанию.
+	if m := find(ix.Search("панель задач"), "Панель задач"); m == nil || !eq(m.Hi, 0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11) {
+		t.Errorf("два слова: %+v", m)
+	}
+}
+
+func TestSearchDropsScatteredNoise(t *testing.T) {
+	ix := NewIndex(pages, controls)
+	// Буквы «дисплей» размазаны по двум словам — это шум, а не совпадение.
+	for _, m := range ix.Search("дисплей") {
+		if m.Item.Title == "Диагностика приложений" {
+			t.Error("шум: «Диагностика приложений» попала в результаты по «дисплей»")
+		}
+	}
+	if !hasURI(ix.Search("bt"), "ms-settings:bluetooth") {
+		t.Error("сокращение «bt» не нашло bluetooth")
+	}
+}
+
+func TestSearchEnglish(t *testing.T) {
+	ix := NewIndex(pages, controls)
+	if !hasURI(ix.Search("bluetooth"), "ms-settings:bluetooth") {
+		t.Error("bluetooth не найден")
+	}
+	if !hasURI(ix.Search("night light"), "ms-settings:nightlight") {
+		t.Error("night light не найден")
+	}
+}
+
+func TestSearchTypo(t *testing.T) {
+	ix := NewIndex(pages, controls)
+	if !hasURI(ix.Search("дисплй"), "ms-settings:display") {
+		t.Error("опечатка «дисплй» не найдена")
+	}
+	if !hasURI(ix.Search("bluethooth"), "ms-settings:bluetooth") {
+		t.Error("перестановка «bluethooth» не найдена")
+	}
+}
+
+func TestSearchControl(t *testing.T) {
+	ix := NewIndex(pages, controls)
+	if !hasControl(ix.Search("тёмная тема"), "theme.apps") {
+		t.Error("контрол темы не найден по «тёмная тема»")
+	}
+	if !hasControl(ix.Search("расширения файлов"), "explorer.ext") {
+		t.Error("контрол расширений не найден")
+	}
+}
+
+func TestSearchAllWordsRequired(t *testing.T) {
+	ix := NewIndex(pages, controls)
+	if hasURI(ix.Search("bluetooth принтер"), "ms-settings:bluetooth") {
+		t.Error("лишнее слово не должно давать совпадение")
+	}
+}
+
+func TestSearchEmptyAndNone(t *testing.T) {
+	ix := NewIndex(pages, controls)
+	d := ix.Search("")
+	if len(d) != ix.Len() {
+		t.Fatalf("пустой запрос: %d из %d", len(d), ix.Len())
+	}
+	if d[0].Item.Kind != ItemControl {
+		t.Error("при пустом запросе первыми идут контролы")
+	}
+	if len(ix.Search("щщщщщ")) != 0 {
+		t.Error("бессмысленный запрос должен давать пусто")
+	}
+}
+
+func TestNormalize(t *testing.T) {
+	if got := normalize("  Ёлка, Wi-Fi! "); got != "елка wi fi" {
+		t.Errorf("normalize: %q", got)
+	}
+}
+
+func BenchmarkSearch(b *testing.B) {
+	ix := NewIndex(pages, controls)
+	queries := []string{"тема", "bluetooth", "сеть", "экран", "буфер", "панель задач", "дисплй", "ms settings display"}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ix.Search(queries[i%len(queries)])
+	}
+}
