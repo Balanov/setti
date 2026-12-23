@@ -59,6 +59,8 @@ The 8 queries: `тема`, `bluetooth`, `сеть`, `экран`, `буфер`, 
 
 Working set is `WorkingSet64`, averaged over the same 20 launches. The Settings figures cover `SystemSettings.exe` only, not the shared host process that owns its window.
 
+The byte count is a local build with the command in the Download section; the `setti.exe` attached to v0.1.0 is 3,433,984 bytes, built by the release workflow on `windows-latest` with the same Go 1.27.5 and flags.
+
 ## Download
 
 Take `setti.exe` from the [latest release](releases/latest). It is portable: put it anywhere and run it. The binary is not code-signed, so SmartScreen will ask for a confirmation ("More info" → "Run anyway").
