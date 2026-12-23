@@ -1,0 +1,55 @@
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag'
+        required: true
+        default: 'v0.1.0'
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache: true
+      - name: Build
+        run: go build -ldflags="-H=windowsgui -s -w" -o setti.exe .
+      - name: Checksum
+        shell: pwsh
+        run: (Get-FileHash setti.exe -Algorithm SHA256).Hash.ToLower() | Out-File -Encoding ascii sha256.txt
+      - name: Screenshots
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          function Shot($out, $extra) {
+            $argList = @('--shot', $out, '--no-hotkey') + $extra
+            $p = Start-Process -FilePath .\setti.exe -ArgumentList $argList -PassThru
+            if (-not $p.WaitForExit(30000)) { Stop-Process -Id $p.Id -Force }
+            if (Test-Path $out) { Write-Output "wrote $out" } else { Write-Warning "no $out" }
+          }
+          Shot 'screenshot.png' @()
+          Shot 'screenshot-search.png' @('--shot-query', "дисплей")
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: Setti ${{ inputs.tag || github.ref_name }}
+          body: |
+            Native Windows settings launcher: instant fuzzy search over 220 Windows Settings pages and 25 native toggles.
+
+            Download `setti.exe` (portable, unsigned — SmartScreen will ask for a confirmation) and run it.
+            `sha256.txt` holds the SHA-256 of `setti.exe`. The two PNG files are screenshots of this build.
+            Setti is free software under AGPL-3.0-or-later; a paid commercial licence is available for organisations that cannot comply with the AGPL. See LICENSE in the repository for both.
+          files: |
+            setti.exe
+            sha256.txt
+            screenshot.png
+            screenshot-search.png
+          if-no-files-found: warn
+          generate_release_notes: true

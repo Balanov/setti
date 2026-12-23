@@ -1,0 +1,20 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: windows-latest
+    env:
+      SETTI_TEST_WRITE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache: true
+      - run: go vet ./...
+      - run: go test ./... -v
+      - run: go test ./... -run XXX -bench BenchmarkSearch -benchmem -benchtime=1s
+      - run: go build -ldflags="-H=windowsgui -s -w" -o setti.exe .
