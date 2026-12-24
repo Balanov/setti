@@ -26,7 +26,7 @@ func hasControl(m []Match, id string) bool {
 }
 
 func TestSearchRussianTitle(t *testing.T) {
-	ix := NewIndex(pages, controls)
+	ix := NewIndex(pages, controls, LangRU)
 	m := ix.Search("дисплей")
 	if len(m) == 0 || m[0].Item.Kind != ItemPage || pages[m[0].Item.Index].URI != "ms-settings:display" {
 		t.Fatalf("ожидалась страница display первой, получено %d результатов", len(m))
@@ -37,7 +37,7 @@ func TestSearchRussianTitle(t *testing.T) {
 }
 
 func TestSearchHighlight(t *testing.T) {
-	ix := NewIndex(pages, controls)
+	ix := NewIndex(pages, controls, LangRU)
 	eq := func(got []uint16, want ...int) bool {
 		if len(got) != len(want) {
 			return false
@@ -76,7 +76,7 @@ func TestSearchHighlight(t *testing.T) {
 }
 
 func TestSearchDropsScatteredNoise(t *testing.T) {
-	ix := NewIndex(pages, controls)
+	ix := NewIndex(pages, controls, LangRU)
 	// Буквы «дисплей» размазаны по двум словам — это шум, а не совпадение.
 	for _, m := range ix.Search("дисплей") {
 		if m.Item.Title == "Диагностика приложений" {
@@ -89,7 +89,7 @@ func TestSearchDropsScatteredNoise(t *testing.T) {
 }
 
 func TestSearchEnglish(t *testing.T) {
-	ix := NewIndex(pages, controls)
+	ix := NewIndex(pages, controls, LangRU)
 	if !hasURI(ix.Search("bluetooth"), "ms-settings:bluetooth") {
 		t.Error("bluetooth не найден")
 	}
@@ -99,7 +99,7 @@ func TestSearchEnglish(t *testing.T) {
 }
 
 func TestSearchTypo(t *testing.T) {
-	ix := NewIndex(pages, controls)
+	ix := NewIndex(pages, controls, LangRU)
 	if !hasURI(ix.Search("дисплй"), "ms-settings:display") {
 		t.Error("опечатка «дисплй» не найдена")
 	}
@@ -109,7 +109,7 @@ func TestSearchTypo(t *testing.T) {
 }
 
 func TestSearchControl(t *testing.T) {
-	ix := NewIndex(pages, controls)
+	ix := NewIndex(pages, controls, LangRU)
 	if !hasControl(ix.Search("тёмная тема"), "theme.apps") {
 		t.Error("контрол темы не найден по «тёмная тема»")
 	}
@@ -119,14 +119,14 @@ func TestSearchControl(t *testing.T) {
 }
 
 func TestSearchAllWordsRequired(t *testing.T) {
-	ix := NewIndex(pages, controls)
+	ix := NewIndex(pages, controls, LangRU)
 	if hasURI(ix.Search("bluetooth принтер"), "ms-settings:bluetooth") {
 		t.Error("лишнее слово не должно давать совпадение")
 	}
 }
 
 func TestSearchEmptyAndNone(t *testing.T) {
-	ix := NewIndex(pages, controls)
+	ix := NewIndex(pages, controls, LangRU)
 	d := ix.Search("")
 	if len(d) != ix.Len() {
 		t.Fatalf("пустой запрос: %d из %d", len(d), ix.Len())
@@ -146,10 +146,76 @@ func TestNormalize(t *testing.T) {
 }
 
 func BenchmarkSearch(b *testing.B) {
-	ix := NewIndex(pages, controls)
 	queries := []string{"тема", "bluetooth", "сеть", "экран", "буфер", "панель задач", "дисплй", "ms settings display"}
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		ix.Search(queries[i%len(queries)])
+	for _, l := range []Lang{LangRU, LangEN} {
+		b.Run(l.String(), func(b *testing.B) {
+			ix := NewIndex(pages, controls, l)
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				ix.Search(queries[i%len(queries)])
+			}
+		})
+	}
+}
+
+func TestIndexEnglish(t *testing.T) {
+	ix := NewIndex(pages, controls, LangEN)
+	// В каталоге две страницы с английским названием «Display» (основная и «Специальные возможности»),
+	// поэтому проверяется наличие и заголовок, а не первое место.
+	m := ix.Search("display")
+	found := false
+	for _, x := range m {
+		if x.Item.Kind != ItemPage || pages[x.Item.Index].URI != "ms-settings:display" {
+			continue
+		}
+		found = true
+		if x.Item.Title != "Display" {
+			t.Errorf("заголовок в английском индексе: %q", x.Item.Title)
+		}
+		if len(x.Hi) != len([]rune("display")) {
+			t.Errorf("нет подсветки: %+v", x)
+		}
+	}
+	if !found {
+		t.Error("страница display не найдена в английском индексе")
+	}
+	// Русский запрос находит то же самое в английском интерфейсе.
+	if !hasURI(ix.Search("дисплей"), "ms-settings:display") {
+		t.Error("русский запрос не нашёл display в английском индексе")
+	}
+	if !hasControl(ix.Search("тёмная тема"), "theme.apps") {
+		t.Error("русский запрос не нашёл контрол темы в английском индексе")
+	}
+}
+
+func TestSearchCategoryBothLanguages(t *testing.T) {
+	for _, l := range []Lang{LangRU, LangEN} {
+		ix := NewIndex(pages, controls, l)
+		if !hasURI(ix.Search("система"), "ms-settings:display") {
+			t.Errorf("%v: категория «Система» не найдена", l)
+		}
+		if !hasURI(ix.Search("system"), "ms-settings:display") {
+			t.Errorf("%v: категория «System» не найдена", l)
+		}
+	}
+}
+
+func TestDefaultResultsEnglish(t *testing.T) {
+	r := defaultResults(LangEN)
+	if len(r) != len(pages)+len(controls) {
+		t.Fatalf("получено %d элементов, ожидалось %d", len(r), len(pages)+len(controls))
+	}
+	if r[0].Item.Title != controls[0].Name.EN {
+		t.Errorf("заголовок контрола: %q", r[0].Item.Title)
+	}
+	if r[0].Item.Subtitle != controls[0].Name.RU {
+		t.Errorf("подпись контрола: %q", r[0].Item.Subtitle)
+	}
+	if r[0].Item.Category != controls[0].Category.EN {
+		t.Errorf("категория контрола: %q", r[0].Item.Category)
+	}
+	p := r[len(controls)]
+	if p.Item.Title != pages[0].Name.EN || p.Item.Subtitle != pages[0].Name.RU || p.Item.Category != pages[0].Category.EN {
+		t.Errorf("страница: %+v", p.Item)
 	}
 }

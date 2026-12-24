@@ -18,7 +18,7 @@ func TestPages(t *testing.T) {
 			t.Errorf("дубль URI: %q", p.URI)
 		}
 		seen[p.URI] = true
-		if p.RU == "" || p.EN == "" || p.Category == "" {
+		if p.Name.RU == "" || p.Name.EN == "" || p.Category.RU == "" || p.Category.EN == "" {
 			t.Errorf("пустое поле у %q: %+v", p.URI, p)
 		}
 	}
@@ -32,8 +32,8 @@ func TestPages(t *testing.T) {
 		for _, p := range pages {
 			if p.URI == uri {
 				found = true
-				if p.RU != ru {
-					t.Errorf("%s: RU %q, ожидалось %q", uri, p.RU, ru)
+				if p.Name.RU != ru {
+					t.Errorf("%s: RU %q, ожидалось %q", uri, p.Name.RU, ru)
 				}
 			}
 		}
@@ -50,7 +50,8 @@ func TestControls(t *testing.T) {
 			t.Errorf("дубль ID: %q", c.ID)
 		}
 		seen[c.ID] = true
-		if c.RU == "" || c.EN == "" || c.Effect == "" || c.Key == "" {
+		if c.Name.RU == "" || c.Name.EN == "" || c.Effect.RU == "" || c.Effect.EN == "" ||
+			c.Category.RU == "" || c.Category.EN == "" || c.Key == "" {
 			t.Errorf("пустое поле у %q", c.ID)
 		}
 		if len(c.Options) < 2 {
@@ -60,7 +61,7 @@ func TestControls(t *testing.T) {
 			t.Errorf("у %q Default=%d вне диапазона", c.ID, c.Default)
 		}
 		for _, o := range c.Options {
-			if o.Label == "" {
+			if o.Label.RU == "" || o.Label.EN == "" {
 				t.Errorf("у %q пустая подпись варианта", c.ID)
 			}
 		}
@@ -83,8 +84,38 @@ func TestCategoryOf(t *testing.T) {
 		"ms-settings:appsfeatures":           "Приложения",
 		"ms-settings:display":                "Система",
 	} {
-		if got := categoryOf(uri); got != want {
+		if got := categoryOf(uri).RU; got != want {
 			t.Errorf("%s: %q, ожидалось %q", uri, got, want)
+		}
+	}
+}
+
+func TestCategoryEnglish(t *testing.T) {
+	for uri, want := range map[string]string{
+		"ms-settings:network-wifi":     "Network & Internet",
+		"ms-settings:privacy-location": "Privacy & security",
+		"ms-settings:display":          "System",
+		"ms-settings:windowsupdate":    "Update & Security",
+		"ms-settings:signinoptions":    "Accounts",
+		"ms-settings:appsfeatures":     "Apps",
+		"ms-settings:nomatch":          "Other",
+	} {
+		if got := categoryOf(uri).EN; got != want {
+			t.Errorf("%s: EN %q, ожидалось %q", uri, got, want)
+		}
+	}
+}
+
+func TestControlsEnglish(t *testing.T) {
+	want := map[string]string{
+		"theme.apps":      "Apps theme",
+		"explorer.ext":    "File name extensions",
+		"taskbar.search":  "Search on taskbar",
+		"system.gamemode": "Game mode",
+	}
+	for _, c := range controls {
+		if w, ok := want[c.ID]; ok && c.Name.EN != w {
+			t.Errorf("%s: EN %q, ожидалось %q", c.ID, c.Name.EN, w)
 		}
 	}
 }

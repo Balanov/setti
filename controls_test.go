@@ -20,7 +20,7 @@ func TestReadControls(t *testing.T) {
 		if st.Index < -1 || st.Index >= len(c.Options) {
 			t.Errorf("%s: Index=%d", c.ID, st.Index)
 		}
-		if st.Raw == "" {
+		if st.Raw.RU == "" || st.Raw.EN == "" {
 			t.Errorf("%s: пустой Raw", c.ID)
 		}
 	}
@@ -36,11 +36,11 @@ func TestWriteUndoRoundTrip(t *testing.T) {
 	}
 	base := `Software\SettiTest\` + time.Now().Format("20060102150405")
 	mk := func(id, val string, kind Kind, opts []Option) *Control {
-		return &Control{ID: id, Key: base + `\` + id, Value: val, Kind: kind, Options: opts, Default: 0, Effect: "тест"}
+		return &Control{ID: id, Key: base + `\` + id, Value: val, Kind: kind, Options: opts, Default: 0, Effect: plain("test")}
 	}
-	dw := mk("dw", "V", KindDword, []Option{{Label: "0", Num: 0}, {Label: "1", Num: 1}})
-	st := mk("st", "V", KindString, []Option{{Label: "off", Str: "0"}, {Label: "on", Str: "1"}})
-	ky := mk("ky", "", KindKeyExists, []Option{{Label: "нет"}, {Label: "есть"}})
+	dw := mk("dw", "V", KindDword, []Option{{Label: plain("0"), Num: 0}, {Label: plain("1"), Num: 1}})
+	st := mk("st", "V", KindString, []Option{{Label: plain("off"), Str: "0"}, {Label: plain("on"), Str: "1"}})
+	ky := mk("ky", "", KindKeyExists, []Option{{Label: plain("no")}, {Label: plain("yes")}})
 
 	for _, c := range []*Control{dw, st, ky} {
 		for round := 0; round < 2; round++ {

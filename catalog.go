@@ -27,14 +27,14 @@ const (
 // Page — встроенная страница «Параметров».
 type Page struct {
 	URI      string
-	EN, RU   string
+	Name     Text
 	Keywords string
-	Category string
+	Category Text
 }
 
 // Option — вариант значения контрола.
 type Option struct {
-	Label string
+	Label Text
 	Num   uint64
 	Str   string
 }
@@ -42,8 +42,8 @@ type Option struct {
 // Control — нативный переключатель настройки (только HKCU).
 type Control struct {
 	ID       string
-	RU, EN   string
-	Category string
+	Name     Text
+	Category Text
 	Keywords string
 	Key      string // путь относительно HKCU
 	Value    string // имя значения; пусто — значение по умолчанию
@@ -51,7 +51,7 @@ type Control struct {
 	Options  []Option
 	Default  int // индекс варианта, когда значение отсутствует; -1 — неизвестно
 	Notify   Notify
-	Effect   string // когда изменение вступает в силу
+	Effect   Text // когда изменение вступает в силу
 }
 
 // pagesTSV — официальный список URI Microsoft Learn, по одной странице на строку:
@@ -295,7 +295,7 @@ func loadPages() []Page {
 		if len(f) < 3 {
 			continue
 		}
-		p := Page{URI: f[0], EN: f[1], RU: f[2]}
+		p := Page{URI: f[0], Name: Text{RU: f[2], EN: f[1]}}
 		if len(f) > 3 {
 			p.Keywords = f[3]
 		}
@@ -305,212 +305,240 @@ func loadPages() []Page {
 	return out
 }
 
+var (
+	catSystem          = Text{"Система", "System"}
+	catGaming          = Text{"Игры", "Gaming"}
+	catMixedReality    = Text{"Смешанная реальность", "Mixed reality"}
+	catNetwork         = Text{"Сеть и Интернет", "Network & Internet"}
+	catPrivacy         = Text{"Конфиденциальность", "Privacy & security"}
+	catPersonalization = Text{"Персонализация", "Personalization"}
+	catAccessibility   = Text{"Специальные возможности", "Accessibility"}
+	catDevices         = Text{"Устройства", "Devices"}
+	catApps            = Text{"Приложения", "Apps"}
+	catSearch          = Text{"Поиск", "Search"}
+	catUpdate          = Text{"Обновление и безопасность", "Update & Security"}
+	catTime            = Text{"Время и язык", "Time & language"}
+	catAccounts        = Text{"Учётные записи", "Accounts"}
+	catAbout           = Text{"О системе", "About"}
+	catExtras          = Text{"Дополнительно", "Extras"}
+	catOther           = Text{"Прочее", "Other"}
+)
+
 // categoryOf возвращает категорию страницы по префиксу URI; выигрывает первое совпадение.
-func categoryOf(uri string) string {
+func categoryOf(uri string) Text {
 	s := strings.TrimPrefix(uri, "ms-settings:")
 	for _, r := range categoryRules {
 		if strings.HasPrefix(s, r.prefix) {
 			return r.name
 		}
 	}
-	return "Прочее"
+	return catOther
 }
 
-var categoryRules = []struct{ prefix, name string }{
-	{"apps-volume", "Система"},
-	{"quietmomentsgame", "Игры"},
-	{"privacy-holographic", "Смешанная реальность"},
-	{"network", "Сеть и Интернет"},
-	{"proximity", "Сеть и Интернет"},
-	{"privacy", "Конфиденциальность"},
-	{"personalization", "Персонализация"},
-	{"themes", "Персонализация"},
-	{"taskbar", "Персонализация"},
-	{"lockscreen", "Персонализация"},
-	{"fonts", "Персонализация"},
-	{"colors", "Персонализация"},
-	{"deviceusage", "Персонализация"},
-	{"gaming", "Игры"},
-	{"easeofaccess", "Специальные возможности"},
-	{"devices-", "Устройства"},
-	{"devicestyping", "Устройства"},
-	{"bluetooth", "Устройства"},
-	{"connecteddevices", "Устройства"},
-	{"camera", "Устройства"},
-	{"mousetouchpad", "Устройства"},
-	{"pen", "Устройства"},
-	{"printers", "Устройства"},
-	{"usb", "Устройства"},
-	{"wheel", "Устройства"},
-	{"typing", "Устройства"},
-	{"mobile-devices", "Устройства"},
-	{"autoplay", "Устройства"},
-	{"apps", "Приложения"},
-	{"defaultapps", "Приложения"},
-	{"defaultbrowsersettings", "Приложения"},
-	{"optionalfeatures", "Приложения"},
-	{"maps", "Приложения"},
-	{"startupapps", "Приложения"},
-	{"videoplayback", "Приложения"},
-	{"controlcenter", "Приложения"},
-	{"search", "Поиск"},
-	{"windowsupdate", "Обновление и безопасность"},
-	{"delivery-optimization", "Обновление и безопасность"},
-	{"activation", "Обновление и безопасность"},
-	{"backup", "Обновление и безопасность"},
-	{"recovery", "Обновление и безопасность"},
-	{"troubleshoot", "Обновление и безопасность"},
-	{"windowsdefender", "Обновление и безопасность"},
-	{"windowsinsider", "Обновление и безопасность"},
-	{"findmydevice", "Обновление и безопасность"},
-	{"developers", "Обновление и безопасность"},
-	{"dateandtime", "Время и язык"},
-	{"region", "Время и язык"},
-	{"keyboard", "Время и язык"},
-	{"speech", "Время и язык"},
-	{"yourinfo", "Учётные записи"},
-	{"signinoptions", "Учётные записи"},
-	{"emailandaccounts", "Учётные записи"},
-	{"otherusers", "Учётные записи"},
-	{"sync", "Учётные записи"},
-	{"workplace", "Учётные записи"},
-	{"provisioning", "Учётные записи"},
-	{"assignedaccess", "Учётные записи"},
-	{"windowsanywhere", "Учётные записи"},
-	{"family-group", "Учётные записи"},
-	{"holographic", "Смешанная реальность"},
-	{"display", "Система"},
-	{"screenrotation", "Система"},
-	{"sound", "Система"},
-	{"notifications", "Система"},
-	{"powersleep", "Система"},
-	{"batterysaver", "Система"},
-	{"storage", "Система"},
-	{"storagesense", "Система"},
-	{"disksandvolumes", "Система"},
-	{"savelocations", "Система"},
-	{"multitasking", "Система"},
-	{"clipboard", "Система"},
-	{"project", "Система"},
-	{"tabletmode", "Система"},
-	{"remotedesktop", "Система"},
-	{"phone", "Система"},
-	{"presence", "Система"},
-	{"nightlight", "Система"},
-	{"quiethours", "Система"},
-	{"quietmoments", "Система"},
-	{"energyrecommendations", "Система"},
-	{"deviceencryption", "Система"},
-	{"crossdevice", "Система"},
-	{"about", "О системе"},
-	{"extras", "Дополнительно"},
+var categoryRules = []struct {
+	prefix string
+	name   Text
+}{
+	{"apps-volume", catSystem},
+	{"quietmomentsgame", catGaming},
+	{"privacy-holographic", catMixedReality},
+	{"network", catNetwork},
+	{"proximity", catNetwork},
+	{"privacy", catPrivacy},
+	{"personalization", catPersonalization},
+	{"themes", catPersonalization},
+	{"taskbar", catPersonalization},
+	{"lockscreen", catPersonalization},
+	{"fonts", catPersonalization},
+	{"colors", catPersonalization},
+	{"deviceusage", catPersonalization},
+	{"gaming", catGaming},
+	{"easeofaccess", catAccessibility},
+	{"devices-", catDevices},
+	{"devicestyping", catDevices},
+	{"bluetooth", catDevices},
+	{"connecteddevices", catDevices},
+	{"camera", catDevices},
+	{"mousetouchpad", catDevices},
+	{"pen", catDevices},
+	{"printers", catDevices},
+	{"usb", catDevices},
+	{"wheel", catDevices},
+	{"typing", catDevices},
+	{"mobile-devices", catDevices},
+	{"autoplay", catDevices},
+	{"apps", catApps},
+	{"defaultapps", catApps},
+	{"defaultbrowsersettings", catApps},
+	{"optionalfeatures", catApps},
+	{"maps", catApps},
+	{"startupapps", catApps},
+	{"videoplayback", catApps},
+	{"controlcenter", catApps},
+	{"search", catSearch},
+	{"windowsupdate", catUpdate},
+	{"delivery-optimization", catUpdate},
+	{"activation", catUpdate},
+	{"backup", catUpdate},
+	{"recovery", catUpdate},
+	{"troubleshoot", catUpdate},
+	{"windowsdefender", catUpdate},
+	{"windowsinsider", catUpdate},
+	{"findmydevice", catUpdate},
+	{"developers", catUpdate},
+	{"dateandtime", catTime},
+	{"region", catTime},
+	{"keyboard", catTime},
+	{"speech", catTime},
+	{"yourinfo", catAccounts},
+	{"signinoptions", catAccounts},
+	{"emailandaccounts", catAccounts},
+	{"otherusers", catAccounts},
+	{"sync", catAccounts},
+	{"workplace", catAccounts},
+	{"provisioning", catAccounts},
+	{"assignedaccess", catAccounts},
+	{"windowsanywhere", catAccounts},
+	{"family-group", catAccounts},
+	{"holographic", catMixedReality},
+	{"display", catSystem},
+	{"screenrotation", catSystem},
+	{"sound", catSystem},
+	{"notifications", catSystem},
+	{"powersleep", catSystem},
+	{"batterysaver", catSystem},
+	{"storage", catSystem},
+	{"storagesense", catSystem},
+	{"disksandvolumes", catSystem},
+	{"savelocations", catSystem},
+	{"multitasking", catSystem},
+	{"clipboard", catSystem},
+	{"project", catSystem},
+	{"tabletmode", catSystem},
+	{"remotedesktop", catSystem},
+	{"phone", catSystem},
+	{"presence", catSystem},
+	{"nightlight", catSystem},
+	{"quiethours", catSystem},
+	{"quietmoments", catSystem},
+	{"energyrecommendations", catSystem},
+	{"deviceencryption", catSystem},
+	{"crossdevice", catSystem},
+	{"about", catAbout},
+	{"extras", catExtras},
 }
 
 func loadControls() []Control {
 	const adv = `Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced`
 	const pers = `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`
-	const restart = "после перезапуска Проводника"
-	onoff := []Option{{Label: "Выкл", Num: 0}, {Label: "Вкл", Num: 1}}
+	restart := Text{"после перезапуска Проводника", "after Explorer restart"}
+	now := Text{"сразу", "immediately"}
+	newWindows := Text{"для новых окон", "for new windows"}
+	catAppearance := Text{"Оформление", "Appearance"}
+	catExplorer := Text{"Проводник", "File Explorer"}
+	catTaskbar := Text{"Панель задач", "Taskbar"}
+	catSystemCtl := Text{"Система", "System"}
+	onoff := []Option{{Label: Text{"Выкл", "Off"}, Num: 0}, {Label: Text{"Вкл", "On"}, Num: 1}}
 	return []Control{
-		{ID: "theme.apps", RU: "Тема приложений", EN: "Apps theme", Category: "Оформление",
+		{ID: "theme.apps", Name: Text{"Тема приложений", "Apps theme"}, Category: catAppearance,
 			Keywords: "тёмная тема темная ночная dark theme оформление",
-			Key:      pers, Value: "AppsUseLightTheme", Kind: KindDword, Default: 1, Notify: NotifyTheme, Effect: "сразу",
-			Options: []Option{{Label: "Тёмная", Num: 0}, {Label: "Светлая", Num: 1}}},
-		{ID: "theme.system", RU: "Тема системы", EN: "System theme", Category: "Оформление",
+			Key:      pers, Value: "AppsUseLightTheme", Kind: KindDword, Default: 1, Notify: NotifyTheme, Effect: now,
+			Options: []Option{{Label: Text{"Тёмная", "Dark"}, Num: 0}, {Label: Text{"Светлая", "Light"}, Num: 1}}},
+		{ID: "theme.system", Name: Text{"Тема системы", "System theme"}, Category: catAppearance,
 			Keywords: "тёмная тема темная ночная dark theme панель задач пуск",
-			Key:      pers, Value: "SystemUsesLightTheme", Kind: KindDword, Default: 1, Notify: NotifyTheme, Effect: "сразу",
-			Options: []Option{{Label: "Тёмная", Num: 0}, {Label: "Светлая", Num: 1}}},
-		{ID: "theme.transparency", RU: "Прозрачность", EN: "Transparency effects", Category: "Оформление",
+			Key:      pers, Value: "SystemUsesLightTheme", Kind: KindDword, Default: 1, Notify: NotifyTheme, Effect: now,
+			Options: []Option{{Label: Text{"Тёмная", "Dark"}, Num: 0}, {Label: Text{"Светлая", "Light"}, Num: 1}}},
+		{ID: "theme.transparency", Name: Text{"Прозрачность", "Transparency effects"}, Category: catAppearance,
 			Keywords: "прозрачность эффекты transparency акрил",
-			Key:      pers, Value: "EnableTransparency", Kind: KindDword, Default: 1, Notify: NotifyTheme, Effect: "сразу",
+			Key:      pers, Value: "EnableTransparency", Kind: KindDword, Default: 1, Notify: NotifyTheme, Effect: now,
 			Options: onoff},
-		{ID: "anim.windows", RU: "Анимация окон", EN: "Window animations", Category: "Оформление",
+		{ID: "anim.windows", Name: Text{"Анимация окон", "Window animations"}, Category: catAppearance,
 			Keywords: "анимация эффекты плавность animation",
-			Key:      `Control Panel\Desktop\WindowMetrics`, Value: "MinAnimate", Kind: KindString, Default: 1, Notify: NotifyAnimation, Effect: "сразу",
-			Options: []Option{{Label: "Выкл", Str: "0"}, {Label: "Вкл", Str: "1"}}},
-		{ID: "explorer.ext", RU: "Расширения имён файлов", EN: "File name extensions", Category: "Проводник",
+			Key:      `Control Panel\Desktop\WindowMetrics`, Value: "MinAnimate", Kind: KindString, Default: 1, Notify: NotifyAnimation, Effect: now,
+			Options: []Option{{Label: Text{"Выкл", "Off"}, Str: "0"}, {Label: Text{"Вкл", "On"}, Str: "1"}}},
+		{ID: "explorer.ext", Name: Text{"Расширения имён файлов", "File name extensions"}, Category: catExplorer,
 			Keywords: "расширения файлов показывать extension",
-			Key:      adv, Value: "HideFileExt", Kind: KindDword, Default: 0, Notify: NotifyShell, Effect: "сразу",
-			Options: []Option{{Label: "Показаны", Num: 0}, {Label: "Скрыты", Num: 1}}},
-		{ID: "explorer.hidden", RU: "Скрытые файлы", EN: "Hidden files", Category: "Проводник",
+			Key:      adv, Value: "HideFileExt", Kind: KindDword, Default: 0, Notify: NotifyShell, Effect: now,
+			Options: []Option{{Label: Text{"Показаны", "Shown"}, Num: 0}, {Label: Text{"Скрыты", "Hidden"}, Num: 1}}},
+		{ID: "explorer.hidden", Name: Text{"Скрытые файлы", "Hidden files"}, Category: catExplorer,
 			Keywords: "скрытые файлы показать hidden",
-			Key:      adv, Value: "Hidden", Kind: KindDword, Default: 0, Notify: NotifyShell, Effect: "сразу",
-			Options: []Option{{Label: "Скрыты", Num: 2}, {Label: "Показаны", Num: 1}}},
-		{ID: "explorer.superhidden", RU: "Защищённые системные файлы", EN: "Protected system files", Category: "Проводник",
+			Key:      adv, Value: "Hidden", Kind: KindDword, Default: 0, Notify: NotifyShell, Effect: now,
+			Options: []Option{{Label: Text{"Скрыты", "Hidden"}, Num: 2}, {Label: Text{"Показаны", "Shown"}, Num: 1}}},
+		{ID: "explorer.superhidden", Name: Text{"Защищённые системные файлы", "Protected system files"}, Category: catExplorer,
 			Keywords: "системные файлы скрытые показать",
-			Key:      adv, Value: "ShowSuperHidden", Kind: KindDword, Default: 0, Notify: NotifyShell, Effect: "сразу",
-			Options: []Option{{Label: "Скрыты", Num: 0}, {Label: "Показаны", Num: 1}}},
-		{ID: "explorer.fullpath", RU: "Полный путь в заголовке", EN: "Full path in title bar", Category: "Проводник",
+			Key:      adv, Value: "ShowSuperHidden", Kind: KindDword, Default: 0, Notify: NotifyShell, Effect: now,
+			Options: []Option{{Label: Text{"Скрыты", "Hidden"}, Num: 0}, {Label: Text{"Показаны", "Shown"}, Num: 1}}},
+		{ID: "explorer.fullpath", Name: Text{"Полный путь в заголовке", "Full path in title bar"}, Category: catExplorer,
 			Keywords: "полный путь заголовок адрес",
 			Key:      adv, Value: "FullPath", Kind: KindDword, Default: 0, Effect: restart,
 			Options: onoff},
-		{ID: "explorer.statusbar", RU: "Строка состояния", EN: "Status bar", Category: "Проводник",
+		{ID: "explorer.statusbar", Name: Text{"Строка состояния", "Status bar"}, Category: catExplorer,
 			Keywords: "строка состояния статус",
 			Key:      adv, Value: "ShowStatusBar", Kind: KindDword, Default: 1, Effect: restart,
 			Options: onoff},
-		{ID: "explorer.allfolders", RU: "Все папки в области навигации", EN: "Show all folders", Category: "Проводник",
+		{ID: "explorer.allfolders", Name: Text{"Все папки в области навигации", "Show all folders"}, Category: catExplorer,
 			Keywords: "все папки навигация панель",
 			Key:      adv, Value: "NavPaneShowAllFolders", Kind: KindDword, Default: 0, Effect: restart,
 			Options: onoff},
-		{ID: "explorer.iconsonly", RU: "Значки вместо эскизов", EN: "Always show icons", Category: "Проводник",
+		{ID: "explorer.iconsonly", Name: Text{"Значки вместо эскизов", "Always show icons"}, Category: catExplorer,
 			Keywords: "эскизы значки миниатюры thumbnails",
 			Key:      adv, Value: "IconsOnly", Kind: KindDword, Default: 0, Effect: restart,
 			Options: onoff},
-		{ID: "explorer.sharewizard", RU: "Мастер общего доступа", EN: "Sharing wizard", Category: "Проводник",
+		{ID: "explorer.sharewizard", Name: Text{"Мастер общего доступа", "Sharing wizard"}, Category: catExplorer,
 			Keywords: "мастер общего доступа общий доступ",
 			Key:      adv, Value: "SharingWizardOn", Kind: KindDword, Default: 1, Effect: restart,
 			Options: onoff},
-		{ID: "explorer.separateprocess", RU: "Отдельный процесс для папок", EN: "Separate process for folders", Category: "Проводник",
+		{ID: "explorer.separateprocess", Name: Text{"Отдельный процесс для папок", "Separate process for folders"}, Category: catExplorer,
 			Keywords: "отдельный процесс папки",
-			Key:      adv, Value: "SeparateProcess", Kind: KindDword, Default: 0, Effect: "для новых окон",
+			Key:      adv, Value: "SeparateProcess", Kind: KindDword, Default: 0, Effect: newWindows,
 			Options: onoff},
-		{ID: "explorer.restore", RU: "Восстанавливать окна папок", EN: "Restore folder windows", Category: "Проводник",
+		{ID: "explorer.restore", Name: Text{"Восстанавливать окна папок", "Restore folder windows"}, Category: catExplorer,
 			Keywords: "восстанавливать окна папок вход",
 			Key:      adv, Value: "PersistBrowsers", Kind: KindDword, Default: 0, Effect: restart,
 			Options: onoff},
-		{ID: "explorer.compact", RU: "Компактный вид", EN: "Compact view", Category: "Проводник",
+		{ID: "explorer.compact", Name: Text{"Компактный вид", "Compact view"}, Category: catExplorer,
 			Keywords: "компактный вид плотный",
 			Key:      adv, Value: "UseCompactMode", Kind: KindDword, Default: 0, Effect: restart,
 			Options: onoff},
-		{ID: "explorer.colors", RU: "Цвета зашифрованных и сжатых файлов", EN: "Encrypted and compressed colors", Category: "Проводник",
+		{ID: "explorer.colors", Name: Text{"Цвета зашифрованных и сжатых файлов", "Encrypted and compressed colors"}, Category: catExplorer,
 			Keywords: "цвета зашифрованных сжатых файлов",
 			Key:      adv, Value: "ShowEncryptCompressedColor", Kind: KindDword, Default: 1, Effect: restart,
 			Options: onoff},
-		{ID: "explorer.emptydrives", RU: "Скрывать пустые диски", EN: "Hide empty drives", Category: "Проводник",
+		{ID: "explorer.emptydrives", Name: Text{"Скрывать пустые диски", "Hide empty drives"}, Category: catExplorer,
 			Keywords: "пустые диски скрывать",
 			Key:      adv, Value: "HideDrivesWithNoMedia", Kind: KindDword, Default: 1, Effect: restart,
 			Options: onoff},
-		{ID: "explorer.infotip", RU: "Подсказки для папок и файлов", EN: "Show info tips", Category: "Проводник",
+		{ID: "explorer.infotip", Name: Text{"Подсказки для папок и файлов", "Show info tips"}, Category: catExplorer,
 			Keywords: "подсказки описания файлов",
 			Key:      adv, Value: "ShowInfoTip", Kind: KindDword, Default: 1, Effect: restart,
 			Options: onoff},
-		{ID: "explorer.shake", RU: "Встряхивание окна", EN: "Aero shake", Category: "Проводник",
+		{ID: "explorer.shake", Name: Text{"Встряхивание окна", "Aero shake"}, Category: catExplorer,
 			Keywords: "встряхивание окна aero shake",
 			Key:      adv, Value: "DisallowShaking", Kind: KindDword, Default: 0, Effect: restart,
-			Options: []Option{{Label: "Разрешить", Num: 0}, {Label: "Запретить", Num: 1}}},
-		{ID: "explorer.launchto", RU: "Открывать Проводник в", EN: "Open File Explorer to", Category: "Проводник",
+			Options: []Option{{Label: Text{"Разрешить", "Allowed"}, Num: 0}, {Label: Text{"Запретить", "Disallowed"}, Num: 1}}},
+		{ID: "explorer.launchto", Name: Text{"Открывать Проводник в", "Open File Explorer to"}, Category: catExplorer,
 			Keywords: "открывать проводник главная компьютер",
 			Key:      adv, Value: "LaunchTo", Kind: KindDword, Default: 0, Effect: restart,
-			Options: []Option{{Label: "Главная", Num: 1}, {Label: "Этот компьютер", Num: 2}}},
-		{ID: "taskbar.align", RU: "Выравнивание панели задач", EN: "Taskbar alignment", Category: "Панель задач",
+			Options: []Option{{Label: Text{"Главная", "Home"}, Num: 1}, {Label: Text{"Этот компьютер", "This PC"}, Num: 2}}},
+		{ID: "taskbar.align", Name: Text{"Выравнивание панели задач", "Taskbar alignment"}, Category: catTaskbar,
 			Keywords: "выравнивание панели задач слева центр",
 			Key:      adv, Value: "TaskbarAl", Kind: KindDword, Default: 1, Effect: restart,
-			Options: []Option{{Label: "Слева", Num: 0}, {Label: "По центру", Num: 1}}},
-		{ID: "taskbar.search", RU: "Поиск на панели задач", EN: "Search on taskbar", Category: "Панель задач",
+			Options: []Option{{Label: Text{"Слева", "Left"}, Num: 0}, {Label: Text{"По центру", "Center"}, Num: 1}}},
+		{ID: "taskbar.search", Name: Text{"Поиск на панели задач", "Search on taskbar"}, Category: catTaskbar,
 			Keywords: "поиск панель задач значок поле скрыть",
 			Key:      `Software\Microsoft\Windows\CurrentVersion\Search`, Value: "SearchboxTaskbarMode", Kind: KindDword, Default: 2, Effect: restart,
-			Options: []Option{{Label: "Скрыт", Num: 0}, {Label: "Значок", Num: 1}, {Label: "Поле", Num: 2}, {Label: "Значок с подписью", Num: 3}}},
-		{ID: "taskbar.classicmenu", RU: "Классическое контекстное меню", EN: "Classic context menu", Category: "Панель задач",
+			Options: []Option{{Label: Text{"Скрыт", "Hidden"}, Num: 0}, {Label: Text{"Значок", "Icon"}, Num: 1}, {Label: Text{"Поле", "Box"}, Num: 2}, {Label: Text{"Значок с подписью", "Icon with label"}, Num: 3}}},
+		{ID: "taskbar.classicmenu", Name: Text{"Классическое контекстное меню", "Classic context menu"}, Category: catTaskbar,
 			Keywords: "классическое контекстное меню правый клик",
 			Key:      `Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32`, Value: "", Kind: KindKeyExists, Default: 0, Effect: restart,
-			Options: []Option{{Label: "Новое меню"}, {Label: "Классическое меню"}}},
-		{ID: "system.clipboard", RU: "Журнал буфера обмена", EN: "Clipboard history", Category: "Система",
+			Options: []Option{{Label: Text{"Новое меню", "New menu"}}, {Label: Text{"Классическое меню", "Classic menu"}}}},
+		{ID: "system.clipboard", Name: Text{"Журнал буфера обмена", "Clipboard history"}, Category: catSystemCtl,
 			Keywords: "буфер обмена журнал история clipboard",
-			Key:      `Software\Microsoft\Clipboard`, Value: "EnableClipboardHistory", Kind: KindDword, Default: 0, Effect: "сразу",
+			Key:      `Software\Microsoft\Clipboard`, Value: "EnableClipboardHistory", Kind: KindDword, Default: 0, Effect: now,
 			Options: onoff},
-		{ID: "system.gamemode", RU: "Игровой режим", EN: "Game mode", Category: "Система",
+		{ID: "system.gamemode", Name: Text{"Игровой режим", "Game mode"}, Category: catSystemCtl,
 			Keywords: "игровой режим игры game mode",
-			Key:      `Software\Microsoft\GameBar`, Value: "AllowAutoGameMode", Kind: KindDword, Default: 1, Effect: "сразу",
+			Key:      `Software\Microsoft\GameBar`, Value: "AllowAutoGameMode", Kind: KindDword, Default: 1, Effect: now,
 			Options: onoff},
 	}
 }

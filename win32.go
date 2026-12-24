@@ -69,6 +69,8 @@ var (
 
 	pGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
 
+	pGetUserDefaultUILanguage = kernel32.NewProc("GetUserDefaultUILanguage")
+
 	pShellExecuteW = shell32.NewProc("ShellExecuteW")
 
 	pSetWindowTheme = uxtheme.NewProc("SetWindowTheme")
@@ -274,6 +276,12 @@ func makeFontPx(face string, px, weight int) uintptr {
 	copy(lf.FaceName[:], u16(face))
 	h, _, _ := pCreateFontIndirectW.Call(uintptr(unsafe.Pointer(&lf)))
 	return h
+}
+
+// systemLangID — LANGID языка интерфейса пользователя.
+func systemLangID() uint16 {
+	r, _, _ := pGetUserDefaultUILanguage.Call()
+	return uint16(r)
 }
 
 func broadcastSettingChange(section string) {

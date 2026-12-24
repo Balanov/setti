@@ -4,6 +4,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -16,7 +17,7 @@ func newTestApp(t *testing.T) *app {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &app{dpi: 96, cw: 744, ch: 521, results: defaultResults(), states: RefreshStates(), journal: j, dryRun: true}
+	return &app{dpi: 96, cw: 744, ch: 521, lang: LangRU, s: stringsFor(LangRU), results: defaultResults(LangRU), states: RefreshStates(), journal: j, dryRun: true}
 }
 
 func packXY(x, y int) uintptr { return uintptr(uint16(x)) | uintptr(uint16(y))<<16 }
@@ -24,7 +25,7 @@ func packXY(x, y int) uintptr { return uintptr(uint16(x)) | uintptr(uint16(y))<<
 func wheel(delta int) uintptr { return uintptr(uint16(delta)) << 16 }
 
 func TestDefaultResults(t *testing.T) {
-	r := defaultResults()
+	r := defaultResults(LangRU)
 	if len(r) != len(pages)+len(controls) {
 		t.Fatalf("получено %d элементов, ожидалось %d", len(r), len(pages)+len(controls))
 	}
@@ -126,12 +127,12 @@ func TestActivateAndUndoDryRun(t *testing.T) {
 	a.sel = 0
 	a.activate()
 	c := &controls[0]
-	next := c.Options[(a.states[0].Index+1)%len(c.Options)].Label
-	if want := "dry-run: " + c.RU + " → " + next; a.status != want {
+	next := c.Options[(a.states[0].Index+1)%len(c.Options)].Label.pick(LangRU)
+	if want := "dry-run: " + c.Name.RU + " → " + next; a.status != want {
 		t.Errorf("activate: status=%q, ожидалось %q", a.status, want)
 	}
 	a.undo()
-	if a.status != "dry-run: отмена не выполняется" {
+	if a.status != uiRU.DryRunUndo {
 		t.Errorf("undo: status=%q", a.status)
 	}
 }
@@ -194,7 +195,7 @@ func TestWindowApplyAndUndo(t *testing.T) {
 	a.dryRun = false
 	a.sel = idx
 	a.activate()
-	if !strings.HasPrefix(a.status, "Изменено: ") {
+	if !strings.HasPrefix(a.status, uiRU.Changed) {
 		t.Fatalf("activate: status=%q", a.status)
 	}
 	after, err := ReadControl(c)
@@ -205,7 +206,7 @@ func TestWindowApplyAndUndo(t *testing.T) {
 		t.Fatalf("после activate: индекс %d, ожидался %d", after.Index, want)
 	}
 	a.undo()
-	if !strings.HasPrefix(a.status, "Отменено: ") {
+	if !strings.HasPrefix(a.status, uiRU.Undone) {
 		t.Fatalf("undo: status=%q", a.status)
 	}
 	restored, err := ReadControl(c)
@@ -216,7 +217,74 @@ func TestWindowApplyAndUndo(t *testing.T) {
 		t.Fatalf("состояние не восстановлено: было %+v, стало %+v", before, restored)
 	}
 	a.undo()
-	if a.status != "Отменять нечего" {
+	if a.status != uiRU.NothingToUndo {
 		t.Errorf("повторная отмена: status=%q", a.status)
+	}
+}
+
+func TestParseTheme(t *testing.T) {
+	cases := []struct {
+		in   string
+		want themeMode
+		ok   bool
+	}{
+		{"auto", themeAuto, true},
+		{"light", themeLight, true},
+		{"dark", themeDark, true},
+		{"Dark", themeDark, true},
+		{"blue", themeAuto, false},
+		{"", themeAuto, false},
+	}
+	for _, c := range cases {
+		got, ok := parseTheme(c.in)
+		if got != c.want || ok != c.ok {
+			t.Errorf("parseTheme(%q) = %v, %v; ожидалось %v, %v", c.in, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestThemeModeForcesDark(t *testing.T) {
+	a := newTestApp(t)
+	a.themeMode = themeLight
+	a.initTheme()
+	if a.dark {
+		t.Error("light: тема должна быть светлой")
+	}
+	a.themeMode = themeDark
+	a.initTheme()
+	if !a.dark {
+		t.Error("dark: тема должна быть тёмной")
+	}
+}
+
+func TestEnglishStatus(t *testing.T) {
+	a := newTestApp(t)
+	a.lang, a.s = LangEN, stringsFor(LangEN)
+	a.results = defaultResults(LangEN)
+	a.sel = len(controls) // первая страница
+	if d := a.detail(); d != fmt.Sprintf(uiEN.EnterOpen, pages[0].URI) {
+		t.Errorf("detail страницы=%q", d)
+	}
+	a.sel = 0
+	a.activate()
+	if !strings.HasPrefix(a.status, "dry-run: "+controls[0].Name.EN+" → ") {
+		t.Errorf("dry-run: status=%q", a.status)
+	}
+	if d := a.detail(); !strings.HasPrefix(d, `HKCU\`) || !strings.Contains(d, controls[0].Effect.EN) {
+		t.Errorf("detail контрола=%q", d)
+	}
+}
+
+func TestLoadAppIcon(t *testing.T) {
+	hInst, _, _ := pGetModuleHandleW.Call(0)
+	if loadAppIcon(hInst) == 0 {
+		t.Error("иконка окна не загрузилась")
+	}
+}
+
+func TestAppIconResource(t *testing.T) {
+	hInst, _, _ := pGetModuleHandleW.Call(0)
+	if h, _, _ := pLoadIconW.Call(hInst, 1); h == 0 {
+		t.Error("ресурс иконки (ID 1) не найден в исполняемом файле")
 	}
 }

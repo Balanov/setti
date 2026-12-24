@@ -13,9 +13,9 @@ import (
 
 // State — текущее состояние контрола.
 type State struct {
-	Index   int    // индекс варианта; -1 — значение не распознано
-	Present bool   // значение (или ключ) существует в реестре
-	Raw     string // что сейчас в реестре, для строки состояния
+	Index   int  // индекс варианта; -1 — значение не распознано
+	Present bool // значение (или ключ) существует в реестре
+	Raw     Text // что сейчас в реестре, для строки состояния
 }
 
 func kindName(k Kind) string {
@@ -32,7 +32,7 @@ func kindName(k Kind) string {
 func ReadControl(c *Control) (State, error) {
 	k, err := registry.OpenKey(registry.CURRENT_USER, c.Key, registry.QUERY_VALUE)
 	if errors.Is(err, registry.ErrNotExist) {
-		return State{Index: c.Default, Raw: "нет значения"}, nil
+		return State{Index: c.Default, Raw: Text{RU: uiRU.NoValue, EN: uiEN.NoValue}}, nil
 	}
 	if err != nil {
 		return State{}, err
@@ -40,11 +40,11 @@ func ReadControl(c *Control) (State, error) {
 	defer k.Close()
 	switch c.Kind {
 	case KindKeyExists:
-		return State{Index: 1, Present: true, Raw: "ключ существует"}, nil
+		return State{Index: 1, Present: true, Raw: Text{RU: uiRU.KeyExists, EN: uiEN.KeyExists}}, nil
 	case KindDword:
 		v, _, err := k.GetIntegerValue(c.Value)
 		if errors.Is(err, registry.ErrNotExist) {
-			return State{Index: c.Default, Raw: "нет значения"}, nil
+			return State{Index: c.Default, Raw: Text{RU: uiRU.NoValue, EN: uiEN.NoValue}}, nil
 		}
 		if err != nil {
 			return State{}, err
@@ -55,11 +55,11 @@ func ReadControl(c *Control) (State, error) {
 				idx = i
 			}
 		}
-		return State{Index: idx, Present: true, Raw: fmt.Sprintf("%d", v)}, nil
+		return State{Index: idx, Present: true, Raw: plain(fmt.Sprintf("%d", v))}, nil
 	default:
 		s, _, err := k.GetStringValue(c.Value)
 		if errors.Is(err, registry.ErrNotExist) {
-			return State{Index: c.Default, Raw: "нет значения"}, nil
+			return State{Index: c.Default, Raw: Text{RU: uiRU.NoValue, EN: uiEN.NoValue}}, nil
 		}
 		if err != nil {
 			return State{}, err
@@ -70,7 +70,7 @@ func ReadControl(c *Control) (State, error) {
 				idx = i
 			}
 		}
-		return State{Index: idx, Present: true, Raw: `"` + s + `"`}, nil
+		return State{Index: idx, Present: true, Raw: plain(`"` + s + `"`)}, nil
 	}
 }
 
@@ -316,7 +316,7 @@ func RefreshStates() []State {
 	for i := range controls {
 		st, err := ReadControl(&controls[i])
 		if err != nil {
-			st = State{Index: -1, Raw: "ошибка: " + err.Error()}
+			st = State{Index: -1, Raw: Text{RU: uiRU.ReadError + err.Error(), EN: uiEN.ReadError + err.Error()}}
 		}
 		out[i] = st
 	}

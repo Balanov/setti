@@ -1,6 +1,9 @@
 // Copyright (C) 2026 Balanov (https://github.com/Balanov)
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+//go:generate go run ./tools/mkicon -src assets/setti-icon.png -ico setti.ico
+//go:generate go run github.com/tc-hib/go-winres@v0.3.3 simply --arch amd64 --icon setti.ico --manifest none
+
 package main
 
 import (
@@ -23,7 +26,6 @@ import (
 const (
 	className = "SettiWindow"
 	mutexName = "SettiSingleInstance"
-	titleText = "Setti — настройки Windows"
 
 	winW, winH = 760, 560
 	rowH       = 52 // высота строки списка при 96 dpi
@@ -61,6 +63,9 @@ type app struct {
 	dryRun      bool
 	hotkey      bool
 	hint        string // подсказка про хоткей в строке состояния на первые секунды
+	lang        Lang
+	s           *uiStrings
+	themeMode   themeMode
 	dark        bool
 	th          theme
 	fontTitle   uintptr
@@ -86,6 +91,8 @@ type options struct {
 	dryRun     bool
 	shot       string
 	shotQuery  string
+	lang       string
+	theme      string
 }
 
 var (
@@ -95,26 +102,39 @@ var (
 )
 
 func main() {
-	list := flag.Bool("list", false, "напечатать каталог и выйти")
-	bench := flag.Bool("bench", false, "напечатать замеры и выйти")
+	s := stringsFor(langFromArgs(os.Args[1:], systemLangID()))
+	list := flag.Bool("list", false, s.FlagList)
+	bench := flag.Bool("bench", false, s.FlagBench)
 	var o options
-	flag.StringVar(&o.shot, "shot", "", "сохранить снимок окна в PNG и выйти")
-	flag.StringVar(&o.shotQuery, "shot-query", "", "запрос для снимка")
-	flag.StringVar(&o.hotkeySpec, "hotkey", "Ctrl+Alt+Space", "хоткей вызова, например Ctrl+Alt+Space")
-	flag.BoolVar(&o.noHotkey, "no-hotkey", false, "не регистрировать хоткей")
-	flag.StringVar(&o.journal, "journal", DefaultJournalPath(), "путь журнала")
-	flag.BoolVar(&o.dryRun, "dry-run", false, "не писать в реестр и журнал")
+	flag.StringVar(&o.shot, "shot", "", s.FlagShot)
+	flag.StringVar(&o.shotQuery, "shot-query", "", s.FlagShotQuery)
+	flag.StringVar(&o.hotkeySpec, "hotkey", "Ctrl+Alt+Space", s.FlagHotkey)
+	flag.BoolVar(&o.noHotkey, "no-hotkey", false, s.FlagNoHotkey)
+	flag.StringVar(&o.journal, "journal", DefaultJournalPath(), s.FlagJournal)
+	flag.BoolVar(&o.dryRun, "dry-run", false, s.FlagDryRun)
+	flag.StringVar(&o.lang, "lang", "auto", s.FlagLang)
+	flag.StringVar(&o.theme, "theme", "auto", s.FlagTheme)
 	cli := &cliWriter{}
 	flag.CommandLine.SetOutput(cli)
 	flag.Parse()
 
+	l, ok := resolveLang(o.lang, systemLangID())
+	if !ok {
+		fmt.Fprintln(os.Stderr, fmt.Sprintf(s.BadLang, o.lang))
+		os.Exit(2)
+	}
+	tm, ok := parseTheme(o.theme)
+	if !ok {
+		fmt.Fprintln(os.Stderr, fmt.Sprintf(s.BadTheme, o.theme))
+		os.Exit(2)
+	}
 	switch {
 	case *list:
-		printList(cli)
+		printList(cli, l)
 	case *bench:
 		printBench(cli)
 	default:
-		run(o)
+		run(o, l, tm)
 	}
 }
 
@@ -135,14 +155,40 @@ func (w *cliWriter) Write(p []byte) (int, error) {
 	return w.con.Write(p)
 }
 
-func printList(w *cliWriter) {
+func printList(w *cliWriter, l Lang) {
+	other := otherLang(l)
 	for _, p := range pages {
-		fmt.Fprintf(w, "page\t%s\t%s\t%s\t%s\n", p.URI, p.RU, p.EN, p.Category)
+		fmt.Fprintf(w, "page\t%s\t%s\t%s\t%s\n", p.URI, p.Name.pick(l), p.Name.pick(other), p.Category.pick(l))
 	}
 	states := RefreshStates()
 	for i, c := range controls {
-		fmt.Fprintf(w, "control\t%s\t%s\t%s\n", c.ID, c.RU, states[i].Raw)
+		fmt.Fprintf(w, "control\t%s\t%s\t%s\n", c.ID, c.Name.pick(l), states[i].Raw.pick(l))
 	}
+}
+
+// searchTimes — среднее, минимальное и максимальное время поиска по запросам, в микросекундах.
+func searchTimes(ix *Index, queries []string, reps int) (avg, lo, hi float64) {
+	per := make([]float64, len(queries))
+	var total time.Duration
+	for qi, q := range queries {
+		s := time.Now()
+		for r := 0; r < reps; r++ {
+			ix.Search(q)
+		}
+		d := time.Since(s)
+		total += d
+		per[qi] = float64(d.Nanoseconds()) / float64(reps) / 1000
+	}
+	lo, hi = per[0], per[0]
+	for _, v := range per {
+		if v < lo {
+			lo = v
+		}
+		if v > hi {
+			hi = v
+		}
+	}
+	return float64(total.Nanoseconds()) / float64(len(queries)*reps) / 1000, lo, hi
 }
 
 func printBench(w *cliWriter) {
@@ -153,7 +199,7 @@ func printBench(w *cliWriter) {
 	t0 := time.Now()
 	var ix *Index
 	for r := 0; r < reps; r++ {
-		ix = NewIndex(pages, controls)
+		ix = NewIndex(pages, controls, LangRU)
 	}
 	build := time.Since(t0) / reps
 	t1 := time.Now()
@@ -163,30 +209,12 @@ func printBench(w *cliWriter) {
 	read := time.Since(t1) / reps
 	queries := []string{"тема", "bluetooth", "сеть", "экран", "буфер", "панель задач", "дисплй", "ms settings display"}
 	const searchReps = 2000
-	per := make([]float64, len(queries))
-	var total time.Duration
-	for qi, q := range queries {
-		s := time.Now()
-		for r := 0; r < searchReps; r++ {
-			ix.Search(q)
-		}
-		d := time.Since(s)
-		total += d
-		per[qi] = float64(d.Nanoseconds()) / float64(searchReps) / 1000
-	}
-	lo, hi := per[0], per[0]
-	for _, v := range per {
-		if v < lo {
-			lo = v
-		}
-		if v > hi {
-			hi = v
-		}
-	}
+	avg, lo, hi := searchTimes(ix, queries, searchReps)
+	avgEN, loEN, hiEN := searchTimes(NewIndex(pages, controls, LangEN), queries, searchReps)
 	us := func(d time.Duration) float64 { return float64(d.Nanoseconds()) / 1000 }
-	fmt.Fprintf(w, "{\"items\":%d,\"pages\":%d,\"controls\":%d,\"timer_granularity_us\":%.1f,\"index_build_us\":%.1f,\"controls_read_us\":%.1f,\"search_avg_us\":%.1f,\"search_min_query_us\":%.1f,\"search_max_query_us\":%.1f,\"queries\":%d,\"search_reps\":%d,\"index_reps\":%d}\n",
+	fmt.Fprintf(w, "{\"items\":%d,\"pages\":%d,\"controls\":%d,\"timer_granularity_us\":%.1f,\"index_build_us\":%.1f,\"controls_read_us\":%.1f,\"search_avg_us\":%.1f,\"search_min_query_us\":%.1f,\"search_max_query_us\":%.1f,\"search_avg_us_en\":%.1f,\"search_min_query_us_en\":%.1f,\"search_max_query_us_en\":%.1f,\"queries\":%d,\"search_reps\":%d,\"index_reps\":%d}\n",
 		ix.Len(), len(pages), len(controls), us(gran), us(build), us(read),
-		us(total)/float64(len(queries)*searchReps), lo, hi, len(queries), searchReps, reps)
+		avg, lo, hi, avgEN, loEN, hiEN, len(queries), searchReps, reps)
 }
 
 // timerGranularity — наименьшая ненулевая разница между двумя показаниями таймера на этой машине.
@@ -209,16 +237,17 @@ func timerGranularity() time.Duration {
 	return min
 }
 
-// defaultResults — список без запроса: сначала контролы, затем страницы. Используется и как стартовый
+// defaultResults — список без запроса: сначала контролы, затем страницы, на языке l. Используется и как стартовый
 // список, и как ответ на пустой запрос: индекс строится лениво, при первом вводе, чтобы не платить за
 // него при холодном старте.
-func defaultResults() []Match {
+func defaultResults(l Lang) []Match {
+	other := otherLang(l)
 	items := make([]Item, 0, len(pages)+len(controls))
 	for i, c := range controls {
-		items = append(items, Item{Kind: ItemControl, Index: i, Title: c.RU, Subtitle: c.Category, Category: c.Category})
+		items = append(items, Item{Kind: ItemControl, Index: i, Title: c.Name.pick(l), Subtitle: c.Name.pick(other), Category: c.Category.pick(l)})
 	}
 	for i, p := range pages {
-		items = append(items, Item{Kind: ItemPage, Index: i, Title: p.RU, Subtitle: p.EN, Category: p.Category})
+		items = append(items, Item{Kind: ItemPage, Index: i, Title: p.Name.pick(l), Subtitle: p.Name.pick(other), Category: p.Category.pick(l)})
 	}
 	out := make([]Match, len(items))
 	for i := range items {
@@ -227,7 +256,7 @@ func defaultResults() []Match {
 	return out
 }
 
-func run(o options) {
+func run(o options, l Lang, tm themeMode) {
 	name := u16(mutexName)
 	if _, _, err := pCreateMutexW.Call(0, 0, uintptr(unsafe.Pointer(&name[0]))); err == windows.ERROR_ALREADY_EXISTS {
 		cls := u16(className)
@@ -238,13 +267,14 @@ func run(o options) {
 	}
 	pSetProcessDpiAwarenessContext.Call(gw(dpiAwarePerMonitorV2))
 
-	current = &app{dpi: 96, dryRun: o.dryRun, shotPath: o.shot}
+	current = &app{dpi: 96, dryRun: o.dryRun, shotPath: o.shot, lang: l, s: stringsFor(l), themeMode: tm}
 	current.journal, _ = OpenJournal(o.journal)
-	current.results = defaultResults()
+	current.results = defaultResults(l)
 	current.states = RefreshStates()
 
 	hInst, _, _ := pGetModuleHandleW.Call(0)
 	cls := u16(className)
+	icon := loadAppIcon(hInst)
 	wc := wndClassExW{
 		CbSize:        uint32(unsafe.Sizeof(wndClassExW{})),
 		Style:         0x0003 | 0x0008, // CS_HREDRAW | CS_VREDRAW | CS_DBLCLKS
@@ -252,14 +282,16 @@ func run(o options) {
 		HInstance:     hInst,
 		HCursor:       loadCursor(),
 		LpszClassName: &cls[0],
+		HIcon:         icon,
+		HIconSm:       icon,
 	}
 	if r, _, _ := pRegisterClassExW.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
-		fmt.Fprintln(os.Stderr, "setti: не удалось зарегистрировать класс окна")
+		fmt.Fprintln(os.Stderr, current.s.RegisterFail)
 		os.Exit(1)
 	}
 	sw, _, _ := pGetSystemMetrics.Call(0)
 	sh, _, _ := pGetSystemMetrics.Call(1)
-	title := u16(titleText)
+	title := u16(current.s.Title)
 	hwnd, _, _ := pCreateWindowExW.Call(0,
 		uintptr(unsafe.Pointer(&cls[0])),
 		uintptr(unsafe.Pointer(&title[0])),
@@ -267,7 +299,7 @@ func run(o options) {
 		uintptr((int(sw)-winW)/2), uintptr((int(sh)-winH)/2), winW, winH,
 		0, 0, hInst, 0)
 	if hwnd == 0 {
-		fmt.Fprintln(os.Stderr, "setti: не удалось создать окно")
+		fmt.Fprintln(os.Stderr, current.s.CreateFail)
 		os.Exit(1)
 	}
 
@@ -275,12 +307,12 @@ func run(o options) {
 		mods, vk, ok := parseHotkey(o.hotkeySpec)
 		switch {
 		case !ok:
-			current.status = "Не удалось разобрать хоткей " + o.hotkeySpec
+			current.status = fmt.Sprintf(current.s.HotkeyParse, o.hotkeySpec)
 		default:
 			if r, _, _ := pRegisterHotKey.Call(hwnd, 1, mods|modNoRepeat, vk); r != 0 {
 				current.hotkey = true
 			} else {
-				current.status = "Хоткей " + o.hotkeySpec + " занят другим приложением"
+				current.status = fmt.Sprintf(current.s.HotkeyBusy, o.hotkeySpec)
 			}
 		}
 	}
@@ -289,7 +321,7 @@ func run(o options) {
 	pUpdateWindow.Call(hwnd)
 	pSetFocus.Call(current.edit)
 	if current.hotkey && o.shot == "" {
-		current.hint = "Хоткей: " + o.hotkeySpec
+		current.hint = current.s.Hotkey + o.hotkeySpec
 		pSetTimer.Call(hwnd, hintTimerID, hintTimerMS, 0)
 	}
 	if o.shot != "" {
@@ -317,6 +349,36 @@ func run(o options) {
 
 func loadCursor() uintptr {
 	h, _, _ := pLoadCursorW.Call(0, 32512) // IDC_ARROW
+	return h
+}
+
+// themeMode — тема окна из флага --theme.
+type themeMode uint8
+
+const (
+	themeAuto themeMode = iota
+	themeLight
+	themeDark
+)
+
+func parseTheme(s string) (themeMode, bool) {
+	switch strings.ToLower(s) {
+	case "auto":
+		return themeAuto, true
+	case "light":
+		return themeLight, true
+	case "dark":
+		return themeDark, true
+	}
+	return themeAuto, false
+}
+
+// loadAppIcon — иконка приложения из ресурсов исполняемого файла (ID 1); без ресурса — системная.
+func loadAppIcon(hInst uintptr) uintptr {
+	if h, _, _ := pLoadIconW.Call(hInst, 1); h != 0 {
+		return h
+	}
+	h, _, _ := pLoadIconW.Call(0, 32512) // IDI_APPLICATION
 	return h
 }
 
@@ -450,7 +512,7 @@ func (app *app) drawCue(hwnd uintptr) {
 	pSelectObject.Call(hdc, app.fontEdit)
 	pSetBkMode.Call(hdc, transparentBkm)
 	pSetTextColor.Call(hdc, app.th.dim)
-	app.text(hdc, utf16.Encode([]rune("Поиск настроек…")), app.px(8), 0, app.cw, app.px(32), textFlags)
+	app.text(hdc, utf16.Encode([]rune(app.s.Cue)), app.px(8), 0, app.cw, app.px(32), textFlags)
 	pReleaseDC.Call(hwnd, hdc)
 }
 
@@ -468,10 +530,11 @@ func (app *app) onCreate(hwnd uintptr) {
 	}
 	app.makeFonts()
 	app.initTheme()
+	v := uint32(0)
 	if app.dark {
-		v := uint32(1)
-		pDwmSetWindowAttribute.Call(hwnd, 20, uintptr(unsafe.Pointer(&v)), 4) // DWMWA_USE_IMMERSIVE_DARK_MODE
+		v = 1
 	}
+	pDwmSetWindowAttribute.Call(hwnd, 20, uintptr(unsafe.Pointer(&v)), 4) // DWMWA_USE_IMMERSIVE_DARK_MODE
 	hInst, _, _ := pGetModuleHandleW.Call(0)
 	editCls := u16("EDIT")
 	app.edit, _, _ = pCreateWindowExW.Call(0,
@@ -505,7 +568,14 @@ func solidBrush(c uintptr) uintptr {
 }
 
 func (app *app) initTheme() {
-	app.dark = systemDark()
+	switch app.themeMode {
+	case themeLight:
+		app.dark = false
+	case themeDark:
+		app.dark = true
+	default:
+		app.dark = systemDark()
+	}
 	if app.dark {
 		app.th = theme{bg: rgb(32, 32, 32), text: rgb(255, 255, 255), dim: rgb(160, 160, 160), accent: rgb(96, 205, 255), sel: rgb(58, 58, 58), editBg: rgb(45, 45, 45), trackOff: rgb(90, 90, 90), knob: rgb(255, 255, 255)}
 	} else {
@@ -612,7 +682,7 @@ func (app *app) onQueryChanged() {
 	buf := make([]uint16, 512)
 	n, _, _ := pSendMessageW.Call(app.edit, wmGetText, uintptr(len(buf)), uintptr(unsafe.Pointer(&buf[0])))
 	if app.index == nil {
-		app.index = NewIndex(pages, controls)
+		app.index = NewIndex(pages, controls, app.lang)
 	}
 	app.results = app.index.Search(windows.UTF16ToString(buf[:n]))
 	app.sel, app.scroll, app.status = 0, 0, ""
@@ -659,42 +729,43 @@ func (app *app) activate() {
 	if m.Item.Kind == ItemPage {
 		p := &pages[m.Item.Index]
 		openURI(p.URI)
-		app.status = "Открыто: " + p.RU
+		app.status = app.s.Opened + p.Name.pick(app.lang)
 		app.invalidate()
 		return
 	}
 	c := &controls[m.Item.Index]
 	next := (app.states[m.Item.Index].Index + 1) % len(c.Options)
+	label := c.Options[next].Label.pick(app.lang)
 	if app.dryRun {
-		app.status = "dry-run: " + c.RU + " → " + c.Options[next].Label
+		app.status = "dry-run: " + c.Name.pick(app.lang) + " → " + label
 		app.invalidate()
 		return
 	}
 	if _, err := ApplyControl(c, next, app.journal); err != nil {
-		app.status = "Ошибка: " + err.Error()
+		app.status = app.s.Error + err.Error()
 	} else {
 		app.states = RefreshStates()
-		app.status = "Изменено: " + c.Options[next].Label + " · Ctrl+Z — отменить"
+		app.status = app.s.Changed + label + app.s.ChangedHint
 	}
 	app.invalidate()
 }
 
 func (app *app) undo() {
 	if app.dryRun {
-		app.status = "dry-run: отмена не выполняется"
+		app.status = app.s.DryRunUndo
 		app.invalidate()
 		return
 	}
 	e, ok, err := app.journal.UndoLast(UndoEntry)
 	switch {
 	case err != nil:
-		app.status = "Ошибка отмены: " + err.Error()
+		app.status = app.s.UndoError + err.Error()
 	case !ok:
-		app.status = "Отменять нечего"
+		app.status = app.s.NothingToUndo
 	default:
-		app.status = "Отменено: " + e.ID
+		app.status = app.s.Undone + e.ID
 		if c := findControl(e.ID); c != nil {
-			app.status = "Отменено: " + c.RU
+			app.status = app.s.Undone + c.Name.pick(app.lang)
 		}
 	}
 	app.states = RefreshStates()
@@ -807,7 +878,7 @@ func (app *app) subtitle(m *Match) string {
 	if m.Item.Kind == ItemPage {
 		return m.Item.Subtitle + " · " + m.Item.Category
 	}
-	return m.Item.Category + " · " + controls[m.Item.Index].Effect
+	return m.Item.Category + " · " + controls[m.Item.Index].Effect.pick(app.lang)
 }
 
 func (app *app) text(hdc uintptr, t []uint16, x, y, w, h int, flags uintptr) {
@@ -830,9 +901,9 @@ func (app *app) textWidth(hdc uintptr, t []uint16) int {
 func (app *app) drawState(hdc uintptr, m *Match, right, y, rh int) {
 	c := &controls[m.Item.Index]
 	st := app.states[m.Item.Index]
-	label := "не задано"
+	label := app.s.Unset
 	if st.Index >= 0 && st.Index < len(c.Options) {
-		label = c.Options[st.Index].Label
+		label = c.Options[st.Index].Label.pick(app.lang)
 	}
 	lw := app.px(96)
 	pSelectObject.Call(hdc, app.fontSub)
@@ -889,7 +960,7 @@ func (app *app) drawStatus(hdc uintptr) {
 		right = app.hint
 	}
 	if right == "" {
-		right = fmt.Sprintf("%d из %d", len(app.results), len(pages)+len(controls))
+		right = fmt.Sprintf(app.s.Count, len(app.results), len(pages)+len(controls))
 	}
 	pSetTextColor.Call(hdc, app.th.text)
 	app.text(hdc, utf16.Encode([]rune(right)), app.cw-app.px(256), y, app.px(242), h, textFlags|dtRight)
@@ -901,14 +972,14 @@ func (app *app) detail() string {
 	}
 	m := app.results[app.sel]
 	if m.Item.Kind == ItemPage {
-		return "Enter — открыть " + pages[m.Item.Index].URI
+		return fmt.Sprintf(app.s.EnterOpen, pages[m.Item.Index].URI)
 	}
 	c := &controls[m.Item.Index]
 	v := ""
 	if c.Value != "" {
 		v = `\` + c.Value
 	}
-	return `HKCU\` + c.Key + v + " = " + app.states[m.Item.Index].Raw + " · " + c.Effect
+	return `HKCU\` + c.Key + v + " = " + app.states[m.Item.Index].Raw.pick(app.lang) + " · " + c.Effect.pick(app.lang)
 }
 
 func (app *app) captureShot() {

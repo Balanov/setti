@@ -47,36 +47,43 @@ type Match struct {
 }
 
 // Index — индекс для нечёткого поиска.
-type Index struct{ items []Item }
+type Index struct {
+	items []Item
+	lang  Lang
+}
 
 func newField(s string, weight int, title bool) field {
 	r := alignRunes(s)
 	return field{r: r, words: wordSpans(r), weight: weight, title: title}
 }
 
-// NewIndex строит индекс по каталогу страниц и контролов.
-func NewIndex(pages []Page, controls []Control) *Index {
-	ix := &Index{items: make([]Item, 0, len(pages)+len(controls))}
+// NewIndex строит индекс по каталогу страниц и контролов на языке l: заголовок — на языке интерфейса,
+// второй язык — подписью. Ищется всё на обоих языках.
+func NewIndex(pages []Page, controls []Control, l Lang) *Index {
+	other := otherLang(l)
+	ix := &Index{items: make([]Item, 0, len(pages)+len(controls)), lang: l}
 	for i, p := range pages {
+		name, second := p.Name.pick(l), p.Name.pick(other)
 		ix.items = append(ix.items, Item{
-			Kind: ItemPage, Index: i, Title: p.RU, Subtitle: p.EN, Category: p.Category,
+			Kind: ItemPage, Index: i, Title: name, Subtitle: second, Category: p.Category.pick(l),
 			fields: []field{
-				newField(p.RU, 6, true),
-				newField(p.EN, 4, false),
+				newField(name, 6, true),
+				newField(second, 4, false),
 				newField(p.Keywords, 4, false),
-				newField(p.Category, 2, false),
+				newField(p.Category.both(), 2, false),
 				newField(p.URI, 1, false),
 			},
 		})
 	}
 	for i, c := range controls {
+		name, second := c.Name.pick(l), c.Name.pick(other)
 		ix.items = append(ix.items, Item{
-			Kind: ItemControl, Index: i, Title: c.RU, Subtitle: c.Category, Category: c.Category,
+			Kind: ItemControl, Index: i, Title: name, Subtitle: second, Category: c.Category.pick(l),
 			fields: []field{
-				newField(c.RU, 6, true),
-				newField(c.EN, 4, false),
+				newField(name, 6, true),
+				newField(second, 4, false),
 				newField(c.Keywords, 4, false),
-				newField(c.Category, 2, false),
+				newField(c.Category.both(), 2, false),
 				newField(c.Key+" "+c.Value, 1, false),
 			},
 		})
@@ -91,7 +98,7 @@ func (ix *Index) Len() int { return len(ix.items) }
 func (ix *Index) Search(query string) []Match {
 	q := normalize(query)
 	if q == "" {
-		return defaultResults()
+		return defaultResults(ix.lang)
 	}
 	qw := make([][]rune, 0, 4)
 	for _, w := range strings.Fields(q) {
