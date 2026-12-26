@@ -7,10 +7,12 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"image"
 	"image/png"
+	"io"
 	"os"
 	"strings"
 	"syscall"
@@ -105,6 +107,7 @@ func main() {
 	s := stringsFor(langFromArgs(os.Args[1:], systemLangID()))
 	list := flag.Bool("list", false, s.FlagList)
 	bench := flag.Bool("bench", false, s.FlagBench)
+	asJSON := flag.Bool("json", false, s.FlagJSON)
 	var o options
 	flag.StringVar(&o.shot, "shot", "", s.FlagShot)
 	flag.StringVar(&o.shotQuery, "shot-query", "", s.FlagShotQuery)
@@ -131,6 +134,11 @@ func main() {
 	switch {
 	case *list:
 		printList(cli, l)
+	case *asJSON:
+		if err := printJSON(cli, l); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case *bench:
 		printBench(cli)
 	default:
@@ -164,6 +172,27 @@ func printList(w *cliWriter, l Lang) {
 	for i, c := range controls {
 		fmt.Fprintf(w, "control\t%s\t%s\t%s\n", c.ID, c.Name.pick(l), states[i].Raw.pick(l))
 	}
+}
+
+// catalogEntry — страница каталога в выводе --json.
+type catalogEntry struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Path  string `json:"path"`
+}
+
+func catalogEntries(l Lang) []catalogEntry {
+	out := make([]catalogEntry, 0, len(pages))
+	for _, p := range pages {
+		out = append(out, catalogEntry{ID: strings.TrimPrefix(p.URI, "ms-settings:"), Title: p.Name.pick(l), Path: p.URI})
+	}
+	return out
+}
+
+func printJSON(w io.Writer, l Lang) error {
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(catalogEntries(l))
 }
 
 // searchTimes — среднее, минимальное и максимальное время поиска по запросам, в микросекундах.

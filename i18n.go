@@ -72,6 +72,7 @@ type uiStrings struct {
 	BadTheme      string
 	FlagList      string
 	FlagBench     string
+	FlagJSON      string
 	FlagShot      string
 	FlagShotQuery string
 	FlagHotkey    string
@@ -108,6 +109,7 @@ var uiRU = uiStrings{
 	BadTheme:      "setti: неизвестная тема %q (нужна auto, light или dark)",
 	FlagList:      "напечатать каталог и выйти",
 	FlagBench:     "напечатать замеры и выйти",
+	FlagJSON:      "напечатать каталог страниц в JSON и выйти",
 	FlagShot:      "сохранить снимок окна в PNG и выйти",
 	FlagShotQuery: "запрос для снимка",
 	FlagHotkey:    "хоткей вызова, например Ctrl+Alt+Space",
@@ -144,6 +146,7 @@ var uiEN = uiStrings{
 	BadTheme:      "setti: unknown theme %q (expected auto, light or dark)",
 	FlagList:      "print the catalogue and exit",
 	FlagBench:     "print benchmarks and exit",
+	FlagJSON:      "print the page catalogue as JSON and exit",
 	FlagShot:      "save a PNG capture of the window and exit",
 	FlagShotQuery: "query for the capture",
 	FlagHotkey:    "show hotkey, for example Ctrl+Alt+Space",
