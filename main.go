@@ -1,3 +1,5 @@
+//go:build windows
+
 // Copyright (C) 2026 Balanov (https://github.com/Balanov)
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
@@ -235,25 +237,6 @@ func timerGranularity() time.Duration {
 		return 0
 	}
 	return min
-}
-
-// defaultResults — список без запроса: сначала контролы, затем страницы, на языке l. Используется и как стартовый
-// список, и как ответ на пустой запрос: индекс строится лениво, при первом вводе, чтобы не платить за
-// него при холодном старте.
-func defaultResults(l Lang) []Match {
-	other := otherLang(l)
-	items := make([]Item, 0, len(pages)+len(controls))
-	for i, c := range controls {
-		items = append(items, Item{Kind: ItemControl, Index: i, Title: c.Name.pick(l), Subtitle: c.Name.pick(other), Category: c.Category.pick(l)})
-	}
-	for i, p := range pages {
-		items = append(items, Item{Kind: ItemPage, Index: i, Title: p.Name.pick(l), Subtitle: p.Name.pick(other), Category: p.Category.pick(l)})
-	}
-	out := make([]Match, len(items))
-	for i := range items {
-		out[i] = Match{Item: &items[i]}
-	}
-	return out
 }
 
 func run(o options, l Lang, tm themeMode) {

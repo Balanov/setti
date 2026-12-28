@@ -145,6 +145,14 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
+func BenchmarkCatalogLoad(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		loadPages()
+		loadControls()
+	}
+}
+
 func BenchmarkSearch(b *testing.B) {
 	queries := []string{"тема", "bluetooth", "сеть", "экран", "буфер", "панель задач", "дисплй", "ms settings display"}
 	for _, l := range []Lang{LangRU, LangEN} {
