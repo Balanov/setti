@@ -16,5 +16,5 @@ jobs:
           cache: true
       - run: go vet ./...
       - run: go test ./... -v
-      - run: go test ./... -run XXX -bench BenchmarkSearch -benchmem -benchtime=1s
+      - run: go test ./... -run XXX -bench . -benchmem -benchtime=1s
       - run: go build -ldflags="-H=windowsgui -s -w" -o setti.exe .

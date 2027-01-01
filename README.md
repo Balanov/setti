@@ -76,7 +76,7 @@ All 25 toggles are per-user values under `HKCU`.
 
 ## Benchmarks
 
-Measured on 23 December 2026 on one machine: AMD Ryzen AI 7 445 (6 cores, 12 threads), 32 GB RAM, Windows 11 Pro build 26300, Go 1.27.5. Every number below is a measurement, with its method and number of runs.
+Except for the catalog load, measurements were taken on 23 December 2026 on a PC with an AMD Ryzen AI 7 445 (6 cores, 12 threads), 32 GB RAM, Windows 11 Pro build 26300, Go 1.27.5. Every number below is a measurement, with its method and number of runs.
 
 ### Cold start: time to a visible window
 
@@ -100,6 +100,9 @@ Limits: the window is detected when it becomes visible, a few milliseconds befor
 | Fastest of the 8 queries | 59.1 µs (English interface: 58.4 µs) | `setti.exe --bench`, 2000 repeats per query, median of 3 runs |
 | Slowest of the 8 queries | 228.5 µs (English interface: 229.7 µs) | same |
 | Index build, once, on the first keystroke | 0.44 ms | same, 200 repeats |
+| Load embedded catalog (220 pages and 25 toggles) | 43.5 µs, 51760 B, 235 allocs per load | `go test -run XXX -bench BenchmarkCatalogLoad -benchmem -benchtime=2s -count=3`, median of 3 runs |
+
+Catalog load was measured separately on 28 December 2026 on an Apple M1 Max, macOS 15.8, Go 1.27.5 (`GOMAXPROCS=2`). Each iteration runs `loadPages` and `loadControls` once. It excludes registry access, indexing and window creation.
 
 The 8 queries: `тема`, `bluetooth`, `сеть`, `экран`, `буфер`, `панель задач`, `дисплй` (a typo), `ms settings display`. The index covers all 245 items (220 pages and 25 toggles); one keystroke is one search.
 
