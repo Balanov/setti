@@ -4,6 +4,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -286,5 +288,24 @@ func TestAppIconResource(t *testing.T) {
 	hInst, _, _ := pGetModuleHandleW.Call(0)
 	if h, _, _ := pLoadIconW.Call(hInst, 1); h == 0 {
 		t.Error("ресурс иконки (ID 1) не найден в исполняемом файле")
+	}
+}
+
+func TestPrintJSON(t *testing.T) {
+	var buf bytes.Buffer
+	if err := printJSON(&buf, LangEN); err != nil {
+		t.Fatal(err)
+	}
+	var got []catalogEntry
+	if err := json.Unmarshal(buf.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(pages) {
+		t.Fatalf("got %d entries, want %d", len(got), len(pages))
+	}
+	for i, e := range got {
+		if e.ID == "" || e.Title == "" || e.Path != pages[i].URI {
+			t.Fatalf("entry %d incomplete or wrong: %+v", i, e)
+		}
 	}
 }

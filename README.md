@@ -146,8 +146,11 @@ go build -ldflags="-H=windowsgui -s -w" -o setti.exe .
 | `--dry-run` | toggles change nothing (a safe way to try it) |
 | `--journal <path>` | journal file, default `%LocalAppData%\Setti\journal.jsonl` |
 | `--list` | print the catalog and the current toggle states, then exit |
+| `--json` | print the page catalog as JSON (`id`, `title`, `path`), then exit |
 | `--bench` | print search and index timings as JSON, then exit |
 | `--shot <png>` | save a screenshot of the window and exit; `--shot-query <q>` fills the search field first |
+
+Example: `setti.exe --json --lang en` prints one line, starting with `[{"id":"workplace","title":"Access work or school","path":"ms-settings:workplace"},` (one entry per page, 220 in total).
 
 ## What it does not do
 
